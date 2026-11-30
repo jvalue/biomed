@@ -128,8 +128,10 @@ class RabbitWorker:
                 idle_since = time.monotonic()
                 try:
                     message = json.loads(body.decode("utf-8"))
-                    if message.get("schema") != 1 or not isinstance(
-                        message.get("job_id"), str
+                    if (
+                        not isinstance(message, dict)
+                        or message.get("schema") != 1
+                        or not isinstance(message.get("job_id"), str)
                     ):
                         raise ValueError("invalid harvest-download.v1 message")
                     future = pool.submit(
