@@ -6,7 +6,7 @@ import importlib
 downloader_main = importlib.import_module("downloader_general.src.main")
 
 
-def test_main_limits_downloads_per_folder(monkeypatch):
+def test_main_limits_downloads_per_folder(monkeypatch, tmp_path):
     """Ensure the debug folder cap skips extra files in the same folder only."""
 
     monkeypatch.setattr("downloader_general.src.main.load_dotenv", lambda *_: None)
@@ -81,6 +81,7 @@ def test_main_limits_downloads_per_folder(monkeypatch):
         ),
     )
     monkeypatch.setenv("DOWNLOAD_DEBUG_MAX_FILES_PER_FOLDER", "1")
+    monkeypatch.setenv("DOWNLOAD_DESTINATION_DIR", str(tmp_path / "downloads"))
 
     downloader_main.main()
 
