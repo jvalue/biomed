@@ -6,6 +6,10 @@ Two Python crawler applications that share the `crawler-common` library:
 
 Both apps use shared FTP helpers and configuration from `libs/crawler-common`.
 
+The general crawler and downloader also expose an opt-in WikiPathways release
+flow. See [WikiPathways harvesting](README.wikipathways.md) for its local stack,
+size limits, storage model, and recovery commands.
+
 ## Biomedical Data Sources
 
 - [NCBI FTP Site](https://ftp.ncbi.nlm.nih.gov/)

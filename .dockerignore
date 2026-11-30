@@ -1,0 +1,13 @@
+.git
+**/.git
+.venv
+**/.venv
+**/.uv-cache
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.env
+**/.env.docker
+coverage
+reports

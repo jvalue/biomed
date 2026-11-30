@@ -1,0 +1,101 @@
+# Independent local stack: never attaches to the existing crawler's queue/volumes.
+name: biomed-wikipathways-local
+
+x-harvest-env: &harvest-env
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: harvest
+  DB_USER: harvest
+  DB_PASSWORD: local-harvest
+  RABBITMQ_URL: amqp://harvest:local-harvest@rabbitmq:5672/
+  HARVEST_QUEUE: harvest-downloads.v1
+  S3_ENDPOINT_URL: http://minio:9000
+  S3_BUCKET: harvest-local
+  S3_UPLOAD_PREFIX: harvest
+  AWS_ACCESS_KEY_ID: local-harvest
+  AWS_SECRET_ACCESS_KEY: local-harvest-secret
+  AWS_DEFAULT_REGION: eu-central-1
+  WIKIPATHWAYS_BASE_URL: ${WIKIPATHWAYS_BASE_URL:-http://source:8080/current}
+  HARVEST_MAX_FILE_BYTES: ${HARVEST_MAX_FILE_BYTES:-1048576}
+  HARVEST_MAX_TOTAL_BYTES: ${HARVEST_MAX_TOTAL_BYTES:-20971520}
+
+services:
+  postgres:
+    image: postgres:18.1
+    environment:
+      POSTGRES_DB: harvest
+      POSTGRES_USER: harvest
+      POSTGRES_PASSWORD: local-harvest
+    ports: ["127.0.0.1:15436:5432"]
+    volumes: ["harvest-db:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U harvest -d harvest"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  rabbitmq:
+    image: rabbitmq:3-management
+    environment:
+      RABBITMQ_DEFAULT_USER: harvest
+      RABBITMQ_DEFAULT_PASS: local-harvest
+    ports: ["127.0.0.1:15673:5672", "127.0.0.1:15674:15672"]
+    volumes: ["harvest-queue:/var/lib/rabbitmq"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: local-harvest
+      MINIO_ROOT_PASSWORD: local-harvest-secret
+    ports: ["127.0.0.1:19010:9000", "127.0.0.1:19011:9001"]
+    volumes: ["harvest-objects:/data"]
+  minio-init:
+    image: minio/mc:latest
+    depends_on: [minio]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for attempt in $$(seq 1 30); do
+          if mc alias set local http://minio:9000 local-harvest local-harvest-secret && mc mb --ignore-existing local/harvest-local; then exit 0; fi
+          sleep 1
+        done
+        exit 1
+  source:
+    image: python:3.14-slim
+    command: python /fixtures/fixture_server.py
+    volumes: ["./apps/crawler/tests/integration:/fixtures:ro"]
+    ports: ["127.0.0.1:18081:8080"]
+  crawler:
+    image: biomed-wikipathways-crawler:local
+    build:
+      context: .
+      dockerfile: apps/crawler/crawler_general/Dockerfile
+    entrypoint: ["python", "-m", "src.harvest"]
+    command: ["plan"]
+    environment: *harvest-env
+    depends_on:
+      postgres: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+      minio-init: {condition: service_completed_successfully}
+  worker:
+    image: biomed-wikipathways-downloader:local
+    build:
+      context: .
+      dockerfile: apps/crawler/downloader_general/Dockerfile
+    entrypoint: ["python", "-m", "src.harvest"]
+    command: ["worker"]
+    environment: *harvest-env
+    depends_on:
+      postgres: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+      minio-init: {condition: service_completed_successfully}
+    restart: on-failure
+
+volumes:
+  harvest-db:
+  harvest-queue:
+  harvest-objects:

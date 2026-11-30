@@ -17,6 +17,8 @@ on:
       - "biome.json"
       - "components.json"
       - "docker-compose.yml"
+      - "compose.harvest.yaml"
+      - ".dockerignore"
       - "management-frontend.Dockerfile"
       - "management-backend.Dockerfile"
       - "nginx.conf"
@@ -36,6 +38,8 @@ on:
       - "biome.json"
       - "components.json"
       - "docker-compose.yml"
+      - "compose.harvest.yaml"
+      - ".dockerignore"
       - "management-frontend.Dockerfile"
       - "management-backend.Dockerfile"
       - "nginx.conf"
@@ -77,6 +81,8 @@ jobs:
               - 'biome.json'
               - 'components.json'
               - 'docker-compose.yml'
+              - 'compose.harvest.yaml'
+              - '.dockerignore'
               - 'management-frontend.Dockerfile'
               - 'management-backend.Dockerfile'
               - 'nginx.conf'
@@ -162,3 +168,34 @@ jobs:
 
       - name: Test crawler apps
         run: uv run pytest apps/crawler/tests
+
+  wikipathways-integration:
+    name: WikiPathways local integration
+    needs: detect-changes
+    if: needs.detect-changes.outputs.python_changed == 'true' || needs.detect-changes.outputs.config_changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v6
+      - name: Install test dependencies
+        run: uv sync --all-groups
+      - name: Build the existing images with both entrypoints
+        run: docker compose -f compose.harvest.yaml build crawler worker
+      - name: Start isolated services and tiny source fixture
+        run: |
+          docker compose -f compose.harvest.yaml up -d --wait postgres rabbitmq minio source
+          docker compose -f compose.harvest.yaml run --rm minio-init
+      - name: Verify new pipeline and original downloader contract
+        env:
+          HARVEST_INTEGRATION: '1'
+        run: uv run pytest apps/crawler/tests/integration -q
+      - name: Service diagnostics
+        if: failure()
+        run: docker compose -f compose.harvest.yaml logs --tail 100
+      - name: Stop isolated services
+        if: always()
+        run: docker compose -f compose.harvest.yaml down
