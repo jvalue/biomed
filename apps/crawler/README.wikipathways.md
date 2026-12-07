@@ -26,11 +26,14 @@ flowchart LR
 Run commands from the repository root. Docker Compose uses isolated containers,
 volumes, a dedicated database and bucket, and localhost-only published ports.
 The default source is a tiny deterministic fixture, not the public website.
+SeaweedFS creates the `harvest-local` bucket on startup. The S3 API is available
+on `http://127.0.0.1:19010`. If you ran this stack with MinIO, stop the old stack
+and set `COMPOSE_PROJECT_NAME` to a new name before running these commands. This
+starts a fresh catalog alongside the new object store and retains the old volumes.
 
 ```sh
 docker compose -f compose.harvest.yaml build crawler worker
-docker compose -f compose.harvest.yaml up -d --wait postgres rabbitmq minio source
-docker compose -f compose.harvest.yaml run --rm minio-init
+docker compose -f compose.harvest.yaml up -d --wait postgres rabbitmq s3 source
 docker compose -f compose.harvest.yaml run --rm crawler init-db
 docker compose -f compose.harvest.yaml up -d worker
 docker compose -f compose.harvest.yaml run --rm crawler plan
@@ -104,7 +107,7 @@ test owns its test consumer. Set `HARVEST_INTEGRATION=1` in the shell and run:
 uv run pytest apps/crawler/tests/integration -q
 ```
 
-This checks the real PostgreSQL/RabbitMQ/MinIO flow, unchanged plans, content
+This checks the PostgreSQL, RabbitMQ, and S3 flow, unchanged plans, content
 deduplication, changed versions, large-file exclusion, and the original
 `python -m src.main` downloader using the same rebuilt image. CI runs the same
 isolated integration suite. It does not contact the public WikiPathways source.

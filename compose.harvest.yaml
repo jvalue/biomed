@@ -1,7 +1,13 @@
 # Independent local stack: never attaches to the existing crawler's queue/volumes.
 name: biomed-wikipathways-local
 
+x-s3-env: &s3-env
+  S3_BUCKET: harvest-local
+  AWS_ACCESS_KEY_ID: local-harvest
+  AWS_SECRET_ACCESS_KEY: local-harvest-secret
+
 x-harvest-env: &harvest-env
+  <<: *s3-env
   DB_HOST: postgres
   DB_PORT: "5432"
   DB_NAME: harvest
@@ -9,11 +15,8 @@ x-harvest-env: &harvest-env
   DB_PASSWORD: local-harvest
   RABBITMQ_URL: amqp://harvest:local-harvest@rabbitmq:5672/
   HARVEST_QUEUE: harvest-downloads.v1
-  S3_ENDPOINT_URL: http://minio:9000
-  S3_BUCKET: harvest-local
+  S3_ENDPOINT_URL: http://s3:8333
   S3_UPLOAD_PREFIX: harvest
-  AWS_ACCESS_KEY_ID: local-harvest
-  AWS_SECRET_ACCESS_KEY: local-harvest-secret
   AWS_DEFAULT_REGION: eu-central-1
   WIKIPATHWAYS_BASE_URL: ${WIKIPATHWAYS_BASE_URL:-http://source:8080/current}
   HARVEST_MAX_FILE_BYTES: ${HARVEST_MAX_FILE_BYTES:-1048576}
@@ -45,25 +48,17 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address :9001
-    environment:
-      MINIO_ROOT_USER: local-harvest
-      MINIO_ROOT_PASSWORD: local-harvest-secret
-    ports: ["127.0.0.1:19010:9000", "127.0.0.1:19011:9001"]
-    volumes: ["harvest-objects:/data"]
-  minio-init:
-    image: minio/mc:latest
-    depends_on: [minio]
-    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - |
-        for attempt in $$(seq 1 30); do
-          if mc alias set local http://minio:9000 local-harvest local-harvest-secret && mc mb --ignore-existing local/harvest-local; then exit 0; fi
-          sleep 1
-        done
-        exit 1
+  s3:
+    image: ghcr.io/chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
+    command: ["mini", "-dir=/data", "-admin.ui=false", "-webdav=false"]
+    environment: *s3-env
+    ports: ["127.0.0.1:19010:8333"]
+    volumes: ["harvest-s3:/data"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/readyz"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
   source:
     image: python:3.14-slim
     command: python /fixtures/fixture_server.py
@@ -80,7 +75,7 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
       rabbitmq: {condition: service_healthy}
-      minio-init: {condition: service_completed_successfully}
+      s3: {condition: service_healthy}
   worker:
     image: biomed-wikipathways-downloader:local
     build:
@@ -92,10 +87,10 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
       rabbitmq: {condition: service_healthy}
-      minio-init: {condition: service_completed_successfully}
+      s3: {condition: service_healthy}
     restart: on-failure
 
 volumes:
   harvest-db:
   harvest-queue:
-  harvest-objects:
+  harvest-s3:

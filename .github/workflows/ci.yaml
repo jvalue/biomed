@@ -186,9 +186,7 @@ jobs:
       - name: Build the existing images with both entrypoints
         run: docker compose -f compose.harvest.yaml build crawler worker
       - name: Start isolated services and tiny source fixture
-        run: |
-          docker compose -f compose.harvest.yaml up -d --wait postgres rabbitmq minio source
-          docker compose -f compose.harvest.yaml run --rm minio-init
+        run: docker compose -f compose.harvest.yaml up -d --wait postgres rabbitmq s3 source
       - name: Verify new pipeline and original downloader contract
         env:
           HARVEST_INTEGRATION: '1'
