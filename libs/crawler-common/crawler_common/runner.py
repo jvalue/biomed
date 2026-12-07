@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from pathlib import Path
+from pathlib import PurePosixPath
 
 from sqlalchemy.orm import Session
 
@@ -64,7 +64,7 @@ class CrawlerRunner:
             node_map[path] = cloned
 
             # determine parent
-            parent_path = str(Path(path).parent)
+            parent_path = str(PurePosixPath(path).parent)
             if parent_path == ".":
                 parent_path = "/"
             parent_path = normalize_path(parent_path)
@@ -73,7 +73,9 @@ class CrawlerRunner:
             if parent is None:
                 # create missing intermediate nodes as directories
                 parent = SourceNode(
-                    name=Path(parent_path).name or "/", is_dir=True, path=parent_path
+                    name=PurePosixPath(parent_path).name or "/",
+                    is_dir=True,
+                    path=parent_path,
                 )
                 node_map[parent_path] = parent
 

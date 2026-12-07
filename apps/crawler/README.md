@@ -7,6 +7,10 @@ Python crawler and downloader applications that share the `crawler-common` libra
 
 All apps share helpers, database models, and configuration utilities from `libs/crawler-common`.
 
+The general crawler and downloader also expose an opt-in WikiPathways release
+flow. See [WikiPathways harvesting](README.wikipathways.md) for its local stack,
+size limits, storage model, and recovery commands.
+
 ## Biomedical Data Sources
 
 - [NCBI FTP Site](https://ftp.ncbi.nlm.nih.gov/)

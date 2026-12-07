@@ -1,0 +1,96 @@
+# Independent local stack: never attaches to the existing crawler's queue/volumes.
+name: biomed-wikipathways-local
+
+x-s3-env: &s3-env
+  S3_BUCKET: harvest-local
+  AWS_ACCESS_KEY_ID: local-harvest
+  AWS_SECRET_ACCESS_KEY: local-harvest-secret
+
+x-harvest-env: &harvest-env
+  <<: *s3-env
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: harvest
+  DB_USER: harvest
+  DB_PASSWORD: local-harvest
+  RABBITMQ_URL: amqp://harvest:local-harvest@rabbitmq:5672/
+  HARVEST_QUEUE: harvest-downloads.v1
+  S3_ENDPOINT_URL: http://s3:8333
+  S3_UPLOAD_PREFIX: harvest
+  AWS_DEFAULT_REGION: eu-central-1
+  WIKIPATHWAYS_BASE_URL: ${WIKIPATHWAYS_BASE_URL:-http://source:8080/current}
+  HARVEST_MAX_FILE_BYTES: ${HARVEST_MAX_FILE_BYTES:-1048576}
+  HARVEST_MAX_TOTAL_BYTES: ${HARVEST_MAX_TOTAL_BYTES:-20971520}
+
+services:
+  postgres:
+    image: postgres:18.1
+    environment:
+      POSTGRES_DB: harvest
+      POSTGRES_USER: harvest
+      POSTGRES_PASSWORD: local-harvest
+    ports: ["127.0.0.1:15436:5432"]
+    volumes: ["harvest-db:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U harvest -d harvest"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  rabbitmq:
+    image: rabbitmq:3-management
+    environment:
+      RABBITMQ_DEFAULT_USER: harvest
+      RABBITMQ_DEFAULT_PASS: local-harvest
+    ports: ["127.0.0.1:15673:5672", "127.0.0.1:15674:15672"]
+    volumes: ["harvest-queue:/var/lib/rabbitmq"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  s3:
+    image: ghcr.io/chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
+    command: ["mini", "-dir=/data", "-admin.ui=false", "-webdav=false"]
+    environment: *s3-env
+    ports: ["127.0.0.1:19010:8333"]
+    volumes: ["harvest-s3:/data"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/readyz"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  source:
+    image: python:3.14-slim
+    command: python /fixtures/fixture_server.py
+    volumes: ["./apps/crawler/tests/integration:/fixtures:ro"]
+    ports: ["127.0.0.1:18081:8080"]
+  crawler:
+    image: biomed-wikipathways-crawler:local
+    build:
+      context: .
+      dockerfile: apps/crawler/crawler_general/Dockerfile
+    entrypoint: ["python", "-m", "src.harvest"]
+    command: ["plan"]
+    environment: *harvest-env
+    depends_on:
+      postgres: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+      s3: {condition: service_healthy}
+  worker:
+    image: biomed-wikipathways-downloader:local
+    build:
+      context: .
+      dockerfile: apps/crawler/downloader_general/Dockerfile
+    entrypoint: ["python", "-m", "src.harvest"]
+    command: ["worker"]
+    environment: *harvest-env
+    depends_on:
+      postgres: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+      s3: {condition: service_healthy}
+    restart: on-failure
+
+volumes:
+  harvest-db:
+  harvest-queue:
+  harvest-s3:
