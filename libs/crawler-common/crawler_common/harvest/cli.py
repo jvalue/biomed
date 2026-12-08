@@ -49,6 +49,12 @@ def _parser() -> argparse.ArgumentParser:
     resume.add_argument("--run-id", required=True)
     resume.add_argument("--output")
     resume.add_argument("--wait-seconds", type=float)
+    for command in (run, resume):
+        command.add_argument(
+            "--manifest-ref-output",
+            type=Path,
+            help="write the finalized S3 manifest reference as compact JSON",
+        )
 
     status = sub.add_parser("status", help="print the persisted manifest/status")
     status.add_argument("--run-id", required=True)
@@ -89,7 +95,9 @@ def _rabbit_url(config: HarvestConfig) -> str:
     return config.rabbitmq_url
 
 
-def _emit(service: HarvestService, run_id: str, output: str | None = None) -> None:
+def _emit(
+    service: HarvestService, run_id: str, output: str | None = None
+) -> dict[str, object]:
     manifest = service.manifest(run_id)
     rendered = json.dumps(manifest, sort_keys=True)
     print(rendered)
@@ -97,6 +105,7 @@ def _emit(service: HarvestService, run_id: str, output: str | None = None) -> No
         Path(output).write_text(
             json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
+    return manifest
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -132,8 +141,14 @@ def main(argv: list[str] | None = None) -> int:
                     resume_failed=args.command == "resume",
                     timeout=args.wait_seconds,
                 )
-            _emit(service, run_id, args.output)
-            return 0 if state in {"completed", "completed_with_skips"} else 1
+            manifest = _emit(service, run_id, args.output)
+            if state not in {"completed", "completed_with_skips"}:
+                return 1
+            if args.manifest_ref_output:
+                args.manifest_ref_output.write_text(
+                    json.dumps(manifest["manifest"]), encoding="utf-8"
+                )
+            return 0
         if args.command == "status":
             service = HarvestService(engine, config)
             _emit(service, args.run_id, args.output)
