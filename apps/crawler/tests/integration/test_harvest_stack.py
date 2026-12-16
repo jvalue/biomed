@@ -17,6 +17,7 @@ import httpx
 import pika
 import pytest
 from crawler_common.models.db import Base, FTPDiscoveryEntry, FTPDiscoveryRun
+from crawler_common.wikipathways.ingest import import_manifest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
@@ -28,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[4]
 SOURCE = "http://127.0.0.1:18081"
 DATABASE = "postgresql+psycopg2://harvest:local-harvest@127.0.0.1:15436/harvest"
 RABBIT = "amqp://harvest:local-harvest@127.0.0.1:15673/"
+GRAPHQL = "http://127.0.0.1:18083/graphql"
 
 
 def cli(*args):
@@ -55,6 +57,68 @@ def object_identities(manifest):
         for row in manifest["jobs"]
         if row["status"] == "completed"
     }
+
+
+def pathways_by_gene(gene_id):
+    response = (
+        httpx.post(
+            GRAPHQL,
+            json={
+                "query": """
+                query ($geneId: String!) {
+                    wikiPathways(organism: "Small species", geneId: $geneId) {
+                        wpid name revision release runId
+                    }
+                }
+            """,
+                "variables": {"geneId": gene_id},
+            },
+        )
+        .raise_for_status()
+        .json()
+    )
+    assert not response.get("errors"), response
+    return response["data"]["wikiPathways"]
+
+
+def verify_gmt_import(s3, first, changed):
+    engine = create_engine(DATABASE)
+    try:
+        assert (
+            import_manifest(engine, s3, first["manifest"], "Small_species")["status"]
+            == "imported"
+        )
+        assert pathways_by_gene("201") == [
+            {
+                "wpid": "WP1",
+                "name": "Example Pathway",
+                "revision": "1",
+                "release": "2026-09-10",
+                "runId": first["run_id"],
+            }
+        ]
+        assert (
+            import_manifest(engine, s3, first["manifest"], "Small species")["status"]
+            == "unchanged_or_stale"
+        )
+        assert (
+            import_manifest(engine, s3, changed["manifest"], "Small species")["status"]
+            == "imported"
+        )
+        assert (
+            import_manifest(engine, s3, first["manifest"], "Small species")["status"]
+            == "unchanged_or_stale"
+        )
+        assert pathways_by_gene("201") == []
+        hits = pathways_by_gene("202")
+        assert [(hit["wpid"], hit["revision"], hit["runId"]) for hit in hits] == [
+            ("WP1", "2", changed["run_id"])
+        ]
+        with pytest.raises(ValueError, match="exactly one completed GMT"):
+            import_manifest(engine, s3, changed["manifest"], "Missing species")
+        assert pathways_by_gene("202") == hits
+    finally:
+        engine.dispose()
 
 
 def test_container_pipeline_versioning_skips_and_legacy_entrypoint(tmp_path):
@@ -132,6 +196,7 @@ def test_container_pipeline_versioning_skips_and_legacy_entrypoint(tmp_path):
                 item["method"] == "GET" and "Large_species" in item["path"]
                 for item in requests
             )
+            verify_gmt_import(s3, first, changed)
 
             # The same built downloader image must still process original jobs
             # through its original module and legacy tables/S3 path rules.

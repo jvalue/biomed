@@ -19,6 +19,10 @@ flowchart LR
     E --> F[S3 raw objects]
     E --> C
     C --> G[Final JSON manifest and run status]
+    G --> H[Optional GMT importer]
+    F --> H
+    H --> I[PostgreSQL pathway and gene tables]
+    I --> J[GraphQL wikiPathways query]
 ```
 
 ## Local stack
@@ -51,6 +55,46 @@ workers; it finishes only when selected jobs reach terminal states.
 The commands print JSON on stdout and diagnostics on stderr. `--output PATH`
 also writes a local manifest for plan/run/resume/status. In a container that
 path must be mounted if it should remain on the host.
+`run` and `resume` accept `--manifest-ref-output PATH` to write the finalized
+S3 manifest reference for the optional import step.
+
+## From a GMT manifest to GraphQL
+
+The GMT importer reads one organism from the manifest of a completed harvest.
+It verifies the manifest and GMT bytes against their SHA-256 digests, then
+replaces that organism's queryable snapshot in one PostgreSQL transaction.
+Equal or older snapshots leave the current rows in place. The database keeps
+the release date and harvest run ID for each organism. Raw files and release
+history remain in S3.
+
+After running the local fixture above, use PowerShell 7 to import the run and
+start GraphQL against the local test database:
+
+```powershell
+$status = docker compose -f compose.harvest.yaml run --rm crawler status --run-id RUN_ID | ConvertFrom-Json
+$ref = $status.manifest | ConvertTo-Json -Compress
+docker compose -f compose.harvest.yaml run --rm --entrypoint python crawler -m crawler_common.wikipathways.ingest --manifest-ref $ref --organism "Small species"
+docker compose -f compose.harvest.yaml up -d --wait --build graphql
+```
+
+In the GraphiQL editor at `http://127.0.0.1:18083/graphql`, the version 1
+fixture returns `WP1` for the following query:
+
+```graphql
+{
+  wikiPathways(organism: "Small species", geneId: "201") {
+    wpid
+    name
+    revision
+    release
+    runId
+  }
+}
+```
+
+In Dev, the import and GraphQL use the query database (`xml-db`). The
+crawler's run catalog uses `crawler-db`. The current query reads GMT gene
+memberships. GPML XML and diagram contents remain available as raw objects.
 
 ## Bounded live checks
 
@@ -99,7 +143,8 @@ uv run pytest libs/crawler-common/tests
 uv run pytest apps/crawler/tests
 ```
 
-After building images and starting the local services above, stop the persistent
+After building images and starting the local services above (including
+`graphql`), stop the persistent
 worker (`docker compose -f compose.harvest.yaml stop worker`) so the integration
 test owns its test consumer. Set `HARVEST_INTEGRATION=1` in the shell and run:
 

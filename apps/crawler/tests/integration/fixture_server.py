@@ -18,7 +18,10 @@ PREFIX = "wikipathways-20260910"
 
 def content(product):
     if product == "gmt":
-        return f"Example\tWP1\tGENE{VERSION}\n".encode()
+        return (
+            f"Example Pathway%{VERSION}%WP1%Small species\tfixture\t101\t{200 + VERSION}\n"
+            "Second Pathway%1%WP2%Small species\tfixture\t102\n"
+        ).encode()
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
         entry = zipfile.ZipInfo("WP1.gpml", (2026, 9, 10, 0, 0, 0))

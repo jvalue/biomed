@@ -68,6 +68,7 @@ jobs:
               - 'apps/management-backend/**'
             python:
               - 'apps/crawler/**'
+              - 'apps/graphql_api/**'
               - 'libs/crawler-common/**'
               - 'pyproject.toml'
               - 'uv.lock'
@@ -169,6 +170,9 @@ jobs:
       - name: Test crawler apps
         run: uv run pytest apps/crawler/tests
 
+      - name: Test GraphQL API
+        run: uv run pytest apps/graphql_api/tests
+
   wikipathways-integration:
     name: WikiPathways local integration
     needs: detect-changes
@@ -183,17 +187,17 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: Install test dependencies
         run: uv sync --all-groups
-      - name: Build the existing images with both entrypoints
-        run: docker compose -f compose.harvest.yaml build crawler worker
+      - name: Build crawler, downloader and GraphQL images
+        run: docker compose -f compose.harvest.yaml build crawler worker graphql
       - name: Start isolated services and tiny source fixture
-        run: docker compose -f compose.harvest.yaml up -d --wait postgres rabbitmq s3 source
-      - name: Verify new pipeline and original downloader contract
+        run: docker compose -f compose.harvest.yaml up -d --wait postgres rabbitmq s3 source graphql
+      - name: Verify harvest, GMT lookup and original downloader contract
         env:
           HARVEST_INTEGRATION: '1'
         run: uv run pytest apps/crawler/tests/integration -q
       - name: Service diagnostics
         if: failure()
-        run: docker compose -f compose.harvest.yaml logs --tail 100
+        run: docker compose -f compose.harvest.yaml --profile query logs --tail 100
       - name: Stop isolated services
         if: always()
-        run: docker compose -f compose.harvest.yaml down
+        run: docker compose -f compose.harvest.yaml --profile query down
