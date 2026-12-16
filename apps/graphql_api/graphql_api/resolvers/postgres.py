@@ -16,6 +16,7 @@ from graphql_api.schema.types import (
     ViewInfo,
     ViewQueryResult,
     ViewRow,
+    WikiPathway,
 )
 from graphql_api.services.postgres import (
     PostgresService,
@@ -195,6 +196,28 @@ def resolve_uniprot_entries(
             )
         )
     return entries
+
+
+def resolve_wikipathways(
+    wpid: str | None,
+    organism: str | None,
+    gene_id: str | None,
+    limit: int,
+    offset: int,
+) -> list[WikiPathway]:
+    return [
+        WikiPathway(
+            wpid=row["wpid"],
+            name=row["name"],
+            organism=row["organism"],
+            revision=row["revision"],
+            release=row["release"].isoformat(),
+            run_id=row["run_id"],
+        )
+        for row in _get_service().get_wikipathways(
+            wpid, organism, gene_id, limit, offset
+        )
+    ]
 
 
 def resolve_bioproject_entries(
