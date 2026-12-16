@@ -5,14 +5,22 @@ on:
   release:
     types: ["created"]
   workflow_run:
-    workflows: ["CI Workspaces"]
+    workflows: ["CI"]
     types: ["completed"]
     branches: ["main"]
+
+env:
+  BUILD_REF: ${{ github.event.workflow_run.head_sha || github.sha }}
+  IMAGE_VERSION: ${{ github.event.release.tag_name || github.event.workflow_run.head_sha || github.sha }}
+
+permissions:
+  contents: read
+  packages: write
 
 jobs:
   crawler-general-build-and-publish:
     name: Publish Crawler General to GitHub Container registry
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'release' || github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'release' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -21,6 +29,8 @@ jobs:
           node-version: "lts/*"
 
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BUILD_REF }}
 
       - name: Build docker image
         run: docker compose build crawler-general
@@ -38,7 +48,7 @@ jobs:
           IMAGE_ID=ghcr.io/${{ github.repository_owner }}/$IMAGE_NAME
 
           IMAGE_ID=$(echo $IMAGE_ID | tr '[A-Z]' '[a-z]')
-          VERSION=$(echo "${{ github.event.release.tag_name || github.sha }}")
+          VERSION="$IMAGE_VERSION"
 
           echo IMAGE_ID=$IMAGE_ID
           echo VERSION=$VERSION
@@ -67,7 +77,7 @@ jobs:
 
   crawler-dummy-build-and-publish:
     name: Publish Crawler Dummy to GitHub Container registry
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'release' || github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'release' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -76,6 +86,8 @@ jobs:
           node-version: "lts/*"
 
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BUILD_REF }}
 
       - name: Build docker image
         run: docker compose build crawler-dummy
@@ -93,7 +105,7 @@ jobs:
           IMAGE_ID=ghcr.io/${{ github.repository_owner }}/$IMAGE_NAME
 
           IMAGE_ID=$(echo $IMAGE_ID | tr '[A-Z]' '[a-z]')
-          VERSION=$(echo "${{ github.event.release.tag_name || github.sha }}")
+          VERSION="$IMAGE_VERSION"
 
           echo IMAGE_ID=$IMAGE_ID
           echo VERSION=$VERSION
