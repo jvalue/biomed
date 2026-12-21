@@ -7,9 +7,12 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from crawler_common.wikipathways.gmt import normalize_organism
+from crawler_common.wikipathways.tables import gmt_import, pathway, pathway_gene
 from dotenv import load_dotenv
-from sqlalchemy import Engine, create_engine, inspect, text
+from sqlalchemy import Engine, create_engine, inspect, select, text
 from sqlalchemy.engine import URL
+from sqlalchemy.exc import ProgrammingError
 
 DEFAULT_DATABASE_URL = "postgresql+psycopg2://postgres:postgres@localhost:5433/xml-data"
 DEFAULT_SCHEMA = "public"
@@ -230,6 +233,48 @@ class PostgresService:
             "count": len(rows),
             "rows": rows,
         }
+
+    def get_wikipathways(
+        self,
+        wpid: str | None = None,
+        organism: str | None = None,
+        gene_id: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        """List pathways in the latest imported GMT snapshots."""
+        query = select(
+            pathway.c.wpid,
+            pathway.c.name,
+            pathway.c.organism,
+            pathway.c.revision,
+            gmt_import.c.release,
+            gmt_import.c.run_id,
+        ).select_from(pathway.join(gmt_import))
+        if wpid is not None:
+            query = query.where(pathway.c.wpid == wpid.strip().upper())
+        if organism is not None:
+            query = query.where(pathway.c.organism == normalize_organism(organism))
+        if gene_id is not None:
+            membership = select(1).where(
+                pathway_gene.c.organism == pathway.c.organism,
+                pathway_gene.c.wpid == pathway.c.wpid,
+                pathway_gene.c.gene_id == gene_id.strip(),
+            )
+            query = query.where(membership.exists())
+        query = (
+            query.order_by(pathway.c.wpid, pathway.c.organism)
+            .limit(self._coerce_limit(limit))
+            .offset(max(0, offset))
+        )
+        try:
+            with self._engine.connect() as conn:
+                return [dict(row) for row in conn.execute(query).mappings()]
+        except ProgrammingError as exc:
+            # The opt-in schema does not exist until the first import.
+            if getattr(exc.orig, "pgcode", None) == "42P01":
+                return []
+            raise
 
     def get_uniprot_summary(
         self,

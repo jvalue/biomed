@@ -14,6 +14,7 @@ from graphql_api.resolvers.postgres import (
     resolve_uniprot_entries,
     resolve_view_query,
     resolve_views,
+    resolve_wikipathways,
 )
 from graphql_api.resolvers.s3 import (
     resolve_s3_object_content,
@@ -33,6 +34,7 @@ from graphql_api.schema.types import (
     UniprotEntry,
     ViewInfo,
     ViewQueryResult,
+    WikiPathway,
 )
 
 
@@ -65,6 +67,19 @@ class Query:
         )
 
     # ----- PostgreSQL: domain-specific ----------------------------------------
+
+    @strawberry.field(
+        description="Find WikiPathways by WPID, organism or NCBI Entrez gene ID."
+    )
+    def wiki_pathways(
+        self,
+        wpid: str | None = None,
+        organism: str | None = None,
+        gene_id: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[WikiPathway]:
+        return resolve_wikipathways(wpid, organism, gene_id, limit, offset)
 
     @strawberry.field(
         description="Search or list UniProt protein entry summaries from mv_uniprot_entry_overview."

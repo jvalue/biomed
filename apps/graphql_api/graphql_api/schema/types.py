@@ -102,6 +102,18 @@ class UniprotEntry:
     extra_fields: strawberry.scalars.JSON | None = None
 
 
+@strawberry.type(
+    description="Pathway from the latest imported WikiPathways GMT release."
+)
+class WikiPathway:
+    wpid: str
+    name: str
+    organism: str
+    revision: str
+    release: str
+    run_id: str
+
+
 @strawberry.type(description="NCBI BioProject summary from mv_bioproject_overview.")
 class BioProjectEntry:
     accession: str
